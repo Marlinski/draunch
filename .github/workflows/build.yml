@@ -62,8 +62,9 @@ jobs:
           name: draunch-apk
           path: draunch.apk
 
+      # only builds signed with the release key are published, so every release updates the last one
       - name: Publish as the latest release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && env.DRAUNCH_KEYSTORE != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
