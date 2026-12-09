@@ -1,0 +1,22 @@
+# build output
+.gradle/
+build/
+core/target/
+*.apk
+*.aab
+
+# generated from the Rust core by build.sh
+app/src/main/jniLibs/
+app/src/main/java/uniffi/
+
+# local machine
+local.properties
+.direnv/
+.idea/
+*.iml
+.DS_Store
+
+# signing keys never go in the repo
+*.jks
+*.keystore
+*.pass
