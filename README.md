@@ -39,8 +39,12 @@
 - **A calm home.** A large thin clock, the date, your next event, an unread count, a media player for whatever
   is playing, and a four-slot dock (WhatsApp, Contacts, browser, Camera by default; long-press a slot to change it).
 - **Black and white, always.** Apps with a monochrome icon get it drawn in white; the others are desaturated.
-  Behind them, Draunch's own mountains (search "wallpaper" to show yours instead). The one accent colour comes
-  from your wallpaper.
+  Behind them, Draunch's own mountains, your wallpaper, or any photo. The one accent colour comes from your
+  wallpaper.
+- **Long-press any app** (list, search or letter suggestions): open, put it in the dock or on the wheel, app
+  info, uninstall.
+- **Settings** with a long-press on the clock (or ⚙ in the app list, or search "settings"): background, wheel and
+  dock slots, permissions, forget the handwriting it learned.
 - **Private by design.** No internet permission at all. Everything, including the handwriting it learns, stays
   on the phone.
 
@@ -54,6 +58,8 @@
 | Swipe up | bottom of the screen | app list |
 | Swipe down | top of the screen | notification shade |
 | Tap / long-press | dock | open / change the slot |
+| Long-press | an app anywhere | app menu |
+| Long-press | the clock | settings |
 
 ## Install
 

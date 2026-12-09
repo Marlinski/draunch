@@ -61,20 +61,27 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
     private var contacts: List<Pair<String, String>> = emptyList()
 
     val drawer = DrawerState(scope)
-    /**
-     * What Draunch draws behind the home: its own image (files/background.png if present, else the
-     * built-in mountains), or null to show the system wallpaper.
-     */
+    /** What Draunch draws behind the home; null shows the system wallpaper. */
     var background by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+        private set
+    var backgroundMode by mutableStateOf(BackgroundMode.Mountains)
         private set
 
     private fun loadBackground() {
+        val prefs = activity.getSharedPreferences("draunch", 0)
+        backgroundMode = BackgroundMode.entries.firstOrNull { it.name == prefs.getString("background", null) }
+            ?: if (prefs.getBoolean("system_wallpaper", false)) BackgroundMode.Wallpaper else BackgroundMode.Mountains
         scope.launch {
             background = withContext(Dispatchers.IO) {
-                if (activity.getSharedPreferences("draunch", 0).getBoolean("system_wallpaper", false)) return@withContext null
-                val own = File(activity.filesDir, "background.png").takeIf { it.exists() }
-                    ?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
-                (own ?: android.graphics.BitmapFactory.decodeResource(activity.resources, R.drawable.default_background))?.asImageBitmap()
+                // a background.png dropped in the app's files wins (used for screenshots)
+                val forced = File(activity.filesDir, "background.png").takeIf { it.exists() }
+                when {
+                    forced != null -> android.graphics.BitmapFactory.decodeFile(forced.path)
+                    backgroundMode == BackgroundMode.Wallpaper -> null
+                    backgroundMode == BackgroundMode.Photo ->
+                        File(activity.filesDir, "photo.jpg").takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
+                    else -> android.graphics.BitmapFactory.decodeResource(activity.resources, R.drawable.default_background)
+                }?.asImageBitmap()
             }
         }
     }
@@ -83,10 +90,33 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
         loadBackground()
     }
 
-    fun useSystemWallpaper(on: Boolean) {
-        activity.getSharedPreferences("draunch", 0).edit().putBoolean("system_wallpaper", on).apply()
+    fun setBackground(mode: BackgroundMode) {
+        activity.getSharedPreferences("draunch", 0).edit().putString("background", mode.name).apply()
         loadBackground()
     }
+
+    /** Keep a copy of the picked photo, scaled to the screen, and use it. */
+    fun usePhoto(uri: Uri) {
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val h = activity.resources.displayMetrics.heightPixels
+                    val src = android.graphics.ImageDecoder.createSource(activity.contentResolver, uri)
+                    val bmp = android.graphics.ImageDecoder.decodeBitmap(src) { d, info, _ ->
+                        val scale = (h.toFloat() / info.size.height).coerceAtMost(1f)
+                        d.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+                        d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                    File(activity.filesDir, "photo.jpg").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            if (ok) setBackground(BackgroundMode.Photo) else toast(tr("Couldn't read that image", "Impossible de lire cette image"))
+        }
+    }
+
     /** a slide on the home's right edge, driving the drawer's alphabet rail */
     val rail = RailInput()
     /** bumps when the search index changes, so open results refresh */
@@ -95,25 +125,52 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
 
     val apps = Apps(activity) { reindex() }
 
-    val favorites get() = DEFAULT_FAVORITES.mapNotNull { apps.byPackage(it) }
-
     private val prefs = activity.getSharedPreferences("draunch", 0)
-    /** app ids per dock slot ("" for an empty slot); null until chosen, then the defaults apply */
-    private var dockIds by mutableStateOf(prefs.getString("dock", null)?.split("|"))
-    /** the dock slot being changed, if any */
-    var editingDock by mutableStateOf<Int?>(null)
 
+    private fun savedIds(key: String) = prefs.getString(key, null)?.split("|")
+    private var dockIds by mutableStateOf(savedIds("dock"))
+    private var wheelIds by mutableStateOf(savedIds("wheel"))
+
+    /** the four dock slots; null is an empty slot */
     val dock: List<AppEntry?>
         get() = dockIds?.map { id -> if (id.isEmpty()) null else apps.byId(id) }
             ?: DEFAULT_DOCK.map { pkgs -> pkgs.firstNotNullOfOrNull { apps.byPackage(it) } }
 
-    fun setDock(slot: Int, app: AppEntry?) {
-        val ids = dock.map { it?.id ?: "" }.toMutableList()
-        ids[slot] = app?.id ?: ""
-        dockIds = ids
-        prefs.edit().putString("dock", ids.joinToString("|")).apply()
-        editingDock = null
+    /** the wheel's seven slots; null is an empty slot */
+    val wheel: List<AppEntry?>
+        get() = wheelIds?.map { id -> if (id.isEmpty()) null else apps.byId(id) }
+            ?: DEFAULT_FAVORITES.map { apps.byPackage(it) }
+
+    /** what the wheel shows: its filled slots */
+    val favorites get() = wheel.filterNotNull()
+
+    /** the slot being chosen in the app picker */
+    var picking by mutableStateOf<SlotRef?>(null)
+    /** the app whose long-press menu is open */
+    var menuApp by mutableStateOf<AppEntry?>(null)
+    var settingsOpen by mutableStateOf(false)
+
+    fun setSlot(ref: SlotRef, app: AppEntry?) {
+        val ids = (if (ref.wheel) wheel else dock).map { it?.id ?: "" }.toMutableList()
+        ids[ref.index] = app?.id ?: ""
+        val key = if (ref.wheel) "wheel" else "dock"
+        if (ref.wheel) wheelIds = ids else dockIds = ids
+        prefs.edit().putString(key, ids.joinToString("|")).apply()
+        picking = null
     }
+
+    fun appInfo(app: AppEntry) = activity.getSystemService(android.content.pm.LauncherApps::class.java)
+        .startAppDetailsActivity(app.component, app.user, null, null)
+
+    fun uninstall(app: AppEntry) = startSafely(Intent(Intent.ACTION_DELETE, Uri.parse("package:" + app.pkg)))
+
+    fun forgetHandwriting() = engine.forgetStrokes()
+
+    val version: String = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: ""
+
+    fun openUrl(url: String) = startSafely(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+    fun homeSettings() = startSafely(Intent(Settings.ACTION_HOME_SETTINGS))
 
     private fun openPackage(pkg: String) {
         val app = apps.byPackage(pkg) ?: return toast(tr("$pkg isn't installed", "$pkg n'est pas installé"))
@@ -142,11 +199,8 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
         Action("act:notif-access", tr("Draunch: notification access", "Draunch : accès aux notifications"), tr("For the player and unread count", "Pour le lecteur et les non-lus"), "◐", listOf("draunch", "settings")) {
             notificationAccess()
         },
-        Action("act:wallpaper", tr("Draunch: system wallpaper", "Draunch : fond d'écran du système"), tr("Show your own wallpaper behind the home", "Afficher ton fond d'écran"), "▦", listOf("wallpaper", "background", "fond")) {
-            useSystemWallpaper(true)
-        },
-        Action("act:mountains", tr("Draunch: mountains background", "Draunch : fond montagnes"), tr("Draunch's black and white background", "Le fond noir et blanc de Draunch"), "◭", listOf("wallpaper", "background", "fond")) {
-            useSystemWallpaper(false)
+        Action("act:settings", tr("Draunch settings", "Réglages de Draunch"), tr("Background, wheel, dock…", "Fond, roue, dock…"), "⚙", listOf("settings", "reglages", "parametres", "wallpaper", "background", "fond", "draunch")) {
+            settingsOpen = true
         },
         Action("act:home-app", tr("Draunch: default home app", "Draunch : appli d'accueil"), tr("Settings", "Paramètres"), "⌂", listOf("draunch", "launcher", "home")) {
             startSafely(Intent(Settings.ACTION_HOME_SETTINGS))
@@ -245,7 +299,12 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
         apps.launch(app, view, from)
     }
 
-    fun home() = drawer.close()
+    fun home() {
+        drawer.close()
+        menuApp = null
+        picking = null
+        settingsOpen = false
+    }
 
     fun toast(msg: String) = Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
 
@@ -265,3 +324,8 @@ class RailInput {
     /** finger y in window coordinates */
     var y by mutableFloatStateOf(0f)
 }
+
+enum class BackgroundMode { Mountains, Wallpaper, Photo }
+
+/** A dock or wheel slot. */
+data class SlotRef(val wheel: Boolean, val index: Int)

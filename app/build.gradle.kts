@@ -18,7 +18,7 @@ android {
         // the commit count: grows with every commit, the same on CI and on a local build
         val commits = providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
             .standardOutput.asText.get().trim().toIntOrNull() ?: 1
-        versionCode = commits
+        versionCode = 100 + commits // above the builds made before the history was squashed
         versionName = "0.1.$commits"
         ndk { abiFilters += "arm64-v8a" }
     }

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package org.marlinski.draunch
 
 import android.view.HapticFeedbackConstants
@@ -9,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -215,6 +218,16 @@ fun Drawer(l: Launcher) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (query.isEmpty()) {
                     AppList(l, rows, list, scrub, ::launch)
+                    Text(
+                        "⚙",
+                        style = text(22.sp, FontWeight.Light, Ink.Soft),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 4.dp, end = 10.dp)
+                            .clip(CircleShape)
+                            .clickable { l.settingsOpen = true }
+                            .padding(10.dp),
+                    )
                     AlphabetRail(
                         letters,
                         l.rail,
@@ -243,6 +256,7 @@ fun Drawer(l: Launcher) {
 
 @Composable
 private fun AppList(l: Launcher, rows: List<Row_>, list: LazyListState, scrub: String?, launch: (AppEntry) -> Unit) {
+    val view = LocalView.current
     LazyColumn(
         Modifier.fillMaxSize(),
         state = list,
@@ -257,7 +271,7 @@ private fun AppList(l: Launcher, rows: List<Row_>, list: LazyListState, scrub: S
                     .fillMaxWidth()
                     .height(60.dp)
                     .graphicsLayer { alpha = lit }
-                    .clickable { launch(r.app) }
+                    .combinedClickable(onLongClick = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); l.menuApp = r.app }) { launch(r.app) }
                     .padding(start = 26.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -409,7 +423,7 @@ private fun ResultRow(l: Launcher, r: Result, top: Boolean, onClick: () -> Unit)
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(if (top) accent.copy(alpha = .2f) else Color.Transparent)
-            .clickable(onClick = onClick)
+            .combinedClickable(onLongClick = { if (r.kind == Kind.App) l.apps.byId(r.id)?.let { l.menuApp = it } }, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

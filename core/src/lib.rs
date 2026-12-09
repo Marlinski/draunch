@@ -344,6 +344,13 @@ impl Engine {
         out
     }
 
+    /// Drop every stroke learned from you; the built-in shapes remain.
+    pub fn forget_strokes(&self) {
+        let mut st = self.state.lock().unwrap();
+        st.store.strokes.clear();
+        self.save(&st);
+    }
+
     /// Entry ids by how much they're used, most first.
     pub fn most_used(&self, limit: u32) -> Vec<String> {
         let st = self.state.lock().unwrap();

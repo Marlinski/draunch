@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package org.marlinski.draunch
 
 import android.graphics.Rect
@@ -16,6 +18,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -198,7 +201,7 @@ private fun AppBubble(l: Launcher, app: AppEntry, first: Boolean, accent: Color,
                 val b = c.boundsInWindow()
                 bounds = Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
             }
-            .clickable(remember { MutableInteractionSource() }, null) { onPick(bounds) },
+            .combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { l.menuApp = app }) { onPick(bounds) },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val ic = l.apps.icon(app)

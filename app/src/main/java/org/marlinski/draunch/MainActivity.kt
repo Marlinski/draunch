@@ -66,6 +66,7 @@ private fun Screen(l: Launcher) {
     val arc = remember { WheelState() }
     val ink = remember { InkState() }
     val dockBounds = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val clockBounds = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val size = remember { mutableStateOf(IntSize.Zero) }
     val favorites = l.favorites
 
@@ -80,7 +81,11 @@ private fun Screen(l: Launcher) {
                     // long-press on the dock: change that slot
                     val slot = ((p.x - dock.left) / (dock.width / 4f)).toInt().coerceIn(0, 3)
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    l.editingDock = slot
+                    l.picking = SlotRef(false, slot)
+                } else if (clockBounds.value.contains(p)) {
+                    // long-press on the clock: Draunch's settings
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    l.settingsOpen = true
                 } else if (favorites.isNotEmpty()) {
                     with(density) { arc.openAt(p, size.value, favorites.size, 128.dp.toPx(), 34.dp.toPx()) }
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -132,11 +137,13 @@ private fun Screen(l: Launcher) {
         l.background?.let {
             androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize().blur((16 * l.drawer.p).dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         }
-        Home(l, Modifier.blur((16 * l.drawer.p).dp).launcherGestures(handlers)) { dockBounds.value = it }
+        Home(l, Modifier.blur((16 * l.drawer.p).dp).launcherGestures(handlers), onClock = { clockBounds.value = it }) { dockBounds.value = it }
         RailHint(Modifier.align(Alignment.CenterEnd).graphicsLayer { alpha = 1f - l.drawer.p })
         InkOverlay(ink, l)
         WheelOverlay(arc, favorites) { l.apps.icon(it) }
         Drawer(l)
-        DockPicker(l)
+        AppMenu(l)
+        SettingsScreen(l)
+        AppPicker(l)
     }
 }

@@ -54,7 +54,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
-fun Home(l: Launcher, modifier: Modifier = Modifier, onBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {}) {
+fun Home(l: Launcher, modifier: Modifier = Modifier, onClock: (androidx.compose.ui.geometry.Rect) -> Unit = {}, onBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {}) {
     Column(
         modifier
             .fillMaxSize()
@@ -63,7 +63,7 @@ fun Home(l: Launcher, modifier: Modifier = Modifier, onBounds: (androidx.compose
             .padding(horizontal = 28.dp)
     ) {
         Spacer(Modifier.height(64.dp))
-        Clock()
+        Column(Modifier.onGloballyPositioned { onClock(it.boundsInRoot()) }) { Clock() }
         Spacer(Modifier.height(14.dp))
         Chips(l)
         Spacer(Modifier.height(22.dp))
@@ -103,7 +103,7 @@ private fun Dock(l: Launcher, onBounds: (androidx.compose.ui.geometry.Rect) -> U
                     .background(if (app != null) Ink.Glass else Color.Transparent)
                     .border(1.dp, if (app != null) Ink.GlassEdge else Ink.Mute.copy(alpha = .5f), shape)
                     .clickable {
-                        if (app != null) l.launchFavorite(app, view, bounds) else l.editingDock = i
+                        if (app != null) l.launchFavorite(app, view, bounds) else l.picking = SlotRef(false, i)
                     },
                 contentAlignment = Alignment.Center,
             ) {
