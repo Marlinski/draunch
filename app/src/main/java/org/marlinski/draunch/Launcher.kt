@@ -323,9 +323,10 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
                 EntryKind.FILE -> Kind.File
             })
         }
-        if (query.isBlank()) return hits
-        return hits + Result("web", query.trim(), tr("Search the web", "Chercher sur le web"), Kind.Web)
+        return hits
     }
+
+    fun searchWeb(query: String, view: View) = run(Result("web", query.trim(), "", Kind.Web), query, view)
 
     fun glyph(r: Result): String = when (r.kind) {
         Kind.Action -> actions.firstOrNull { it.id == r.id }?.glyph ?: "•"

@@ -247,17 +247,24 @@ fun Drawer(l: Launcher) {
                     }
                 } else {
                     val results = remember(query, l.indexVersion) { l.search(query) }
+                    // the best match sits by the field; the rest grouped by kind, the group with
+                    // the better matches nearer the thumb, labelled when there's more than one kind
+                    val groups = remember(results) { results.drop(1).groupBy { it.kind }.toList() }
+                    val labelled = results.map { it.kind }.distinct().size > 1
+                    val pick = { r: Result -> keyboard?.hide(); l.run(r, query, view) }
                     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 14.dp), reverseLayout = true) {
-                        items(results.size, key = { results[it].id + results[it].kind }) { i ->
-                            ResultRow(l, results[i], i == 0) { keyboard?.hide(); l.run(results[i], query, view) }
+                        results.firstOrNull()?.let { best -> item(key = "best") { ResultRow(l, best, true) { pick(best) } } }
+                        for ((kind, list) in groups) {
+                            items(list.size, key = { list[it].id + list[it].kind }) { i -> ResultRow(l, list[i], false) { pick(list[i]) } }
+                            if (labelled) item(key = "label-$kind") { GroupLabel(kind) }
                         }
                     }
                 }
             }
-            SearchPill(query, { query = it }) {
-                val top = l.search(query).firstOrNull() ?: return@SearchPill
+            SearchPill(query, { query = it }, onWeb = { keyboard?.hide(); l.searchWeb(query, view) }) {
                 keyboard?.hide()
-                l.run(top, query, view)
+                val top = l.search(query).firstOrNull()
+                if (top != null) l.run(top, query, view) else if (query.isNotBlank()) l.searchWeb(query, view)
             }
         }
     }
@@ -392,7 +399,23 @@ private fun AlphabetRail(letters: List<String>, external: RailInput, modifier: M
 }
 
 @Composable
-private fun SearchPill(query: String, onChange: (String) -> Unit, onGo: () -> Unit) {
+private fun GroupLabel(kind: Kind) {
+    val label = when (kind) {
+        Kind.App -> tr("Apps", "Applis")
+        Kind.Contact -> tr("People", "Contacts")
+        Kind.File -> tr("Files", "Fichiers")
+        Kind.Action -> tr("Actions", "Actions")
+        else -> return
+    }
+    Text(
+        label.uppercase(),
+        style = text(11.sp, FontWeight.SemiBold, Ink.Mute).copy(shadow = null, letterSpacing = 1.6.sp),
+        modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun SearchPill(query: String, onChange: (String) -> Unit, onWeb: () -> Unit, onGo: () -> Unit) {
     val accent = LocalAccent.current
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(24.dp)
@@ -417,8 +440,18 @@ private fun SearchPill(query: String, onChange: (String) -> Unit, onGo: () -> Un
                     .border(1.dp, if (focused) accent.copy(alpha = .6f) else Ink.GlassEdge, shape)
                     .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                if (query.isEmpty()) Text(tr("Search apps, people, actions", "Chercher applis, gens, actions"), style = text(18.sp, color = Ink.Mute).copy(shadow = null))
-                field()
+                if (query.isEmpty()) Text(tr("Search apps, people, files", "Chercher applis, gens, fichiers"), style = text(18.sp, color = Ink.Mute).copy(shadow = null))
+                Box(Modifier.padding(end = if (query.isBlank()) 0.dp else 72.dp)) { field() }
+                if (query.isNotBlank()) Text(
+                    "↗ " + tr("Web", "Web"),
+                    style = text(14.sp, FontWeight.Medium, Ink.Soft).copy(shadow = null),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .clip(CircleShape)
+                        .border(1.dp, Ink.GlassEdge, CircleShape)
+                        .clickable(onClick = onWeb)
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                )
             }
         },
     )
@@ -449,12 +482,17 @@ private fun ResultRow(l: Launcher, r: Result, top: Boolean, onClick: () -> Unit)
             if (ic.themed) Box(box.background(Color(0xFF1B1E26)), contentAlignment = Alignment.Center) { Image(ic.bitmap, null, Modifier.size(22.dp)) }
             else Image(ic.bitmap, null, box)
         } else {
+            // people are filled circles, files rounded squares, actions an outline
+            val shape = if (r.kind == Kind.File) RoundedCornerShape(10.dp) else CircleShape
             val bg = when (r.kind) {
                 Kind.Contact -> accent.copy(alpha = .28f)
                 Kind.Answer -> accent
+                Kind.Action -> Color.Transparent
                 else -> Color(0xFF1B1E26)
             }
-            Box(box.background(bg), contentAlignment = Alignment.Center) {
+            val badge = Modifier.size(40.dp).clip(shape).background(bg)
+                .then(if (r.kind == Kind.Action) Modifier.border(1.dp, Ink.GlassEdge, shape) else Modifier)
+            Box(badge, contentAlignment = Alignment.Center) {
                 Text(l.glyph(r), style = text(if (r.kind == Kind.File) 10.sp else 16.sp, FontWeight.SemiBold, if (r.kind == Kind.Answer) Color(0xFF101114) else Ink.Main).copy(shadow = null))
             }
         }
