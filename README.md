@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.svg" width="112" alt="Draunch icon"></p>
+
 <h1 align="center">Draunch</h1>
 
 <p align="center"><b>Draw to launch.</b> A calm, black-and-white Android launcher where you open apps by drawing a letter,<br>steering an orbital wheel with your thumb, or sliding down an alphabet.</p>
