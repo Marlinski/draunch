@@ -68,6 +68,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -228,13 +229,21 @@ fun Drawer(l: Launcher) {
                             .clickable { l.settingsOpen = true }
                             .padding(10.dp),
                     )
+                    val rowPx = with(LocalDensity.current) { 60.dp.roundToPx() }
                     AlphabetRail(
                         letters,
                         l.rail,
                         Modifier.align(Alignment.CenterEnd).fillMaxHeight(.82f),
                     ) { s ->
                         scrub = s
-                        if (s != null) firstIndex[s]?.let { scope.launch { list.scrollToItem(it) } }
+                        if (s != null) firstIndex[s]?.let { first ->
+                            // centre the letter's group in the list, not at its top
+                            val count = rows.count { it.letter == s }
+                            val group = count * rowPx
+                            val viewport = list.layoutInfo.viewportSize.height
+                            val offset = ((viewport - group) / 2).coerceAtLeast(0)
+                            scope.launch { list.scrollToItem(first, -offset) }
+                        }
                     }
                 } else {
                     val results = remember(query, l.indexVersion) { l.search(query) }
