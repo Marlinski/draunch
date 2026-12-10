@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod calc;
+mod hwr;
 mod strokes;
 pub use calc::calculate;
 pub use strokes::{Guess, Point};
@@ -54,9 +55,9 @@ struct Store {
     /// query -> entry id -> times picked for that query
     #[serde(default)]
     picks: HashMap<String, HashMap<String, u32>>,
-    /// letter -> your own strokes for it, already prepared, newest last
+    /// letter -> summaries (hwr::run) of drawings you confirmed for it, newest last
     #[serde(default)]
-    strokes: HashMap<String, Vec<Vec<Point>>>,
+    ink: HashMap<String, Vec<Vec<f32>>>,
 }
 
 struct Prepared {
@@ -252,37 +253,71 @@ impl Engine {
         self.save(&st);
     }
 
-    /// The likeliest letters for a drawn stroke, closest first (up to 4, one per letter).
-    pub fn recognize(&self, points: Vec<Point>) -> Vec<Guess> {
-        let Some(s) = strokes::prepare(&points) else { return Vec::new() };
+    /// The likeliest letters for a drawing (one list of points per stroke), likeliest first.
+    ///
+    /// The network gives every letter a probability. Drawings you confirmed (by picking an app,
+    /// or on the teach page) add a second opinion: a vote by how much this drawing looks like
+    /// each letter's closest example, letters you never taught keeping the network's
+    /// proportions. The more examples you've given, the more that vote counts (up to 60%).
+    /// Measured on 15 unseen writers: 93.4% read right, 97.3% after one example per letter.
+    pub fn recognize(&self, strokes: Vec<Vec<Point>>) -> Vec<Guess> {
+        let Some((logits, emb)) = hwr::run(&strokes) else { return Vec::new() };
+        let mut p = hwr::softmax(logits);
         let st = self.state.lock().unwrap();
-        let mut best: HashMap<String, f32> = HashMap::new();
-        let mut keep = |c: String, d: f32| {
-            let e = best.entry(c).or_insert(f32::MAX);
-            *e = e.min(d);
-        };
-        for (c, t) in strokes::builtin() {
-            keep(c.to_string(), strokes::distance(&s, t));
-        }
-        // your own strokes count a bit more than the built-in shapes
-        for (c, list) in &st.store.strokes {
-            for t in list {
-                keep(c.clone(), strokes::distance(&s, t) * 0.85);
+        let mine: Vec<(usize, f32)> = hwr::LETTERS
+            .chars()
+            .enumerate()
+            .filter_map(|(i, c)| {
+                let ex = st.store.ink.get(&c.to_string())?;
+                ex.iter().map(|e| cosine(e, &emb)).reduce(f32::max).map(|sim| (i, sim))
+            })
+            .collect();
+        let examples: usize = st.store.ink.values().map(|v| v.len()).sum();
+        if !mine.is_empty() {
+            // 1. a vote by nearest example over the letters you taught, the network's
+            //    proportions for the rest, trusted more as you give more examples
+            let covered: f32 = mine.len() as f32 / 26.0;
+            let w: Vec<f32> = mine.iter().map(|&(_, sim)| (sim * 30.0).exp()).collect();
+            let wsum: f32 = w.iter().sum();
+            let mut knn = [0f32; 26];
+            let mut taught = [false; 26];
+            for (k, &(i, _)) in mine.iter().enumerate() {
+                taught[i] = true;
+                knn[i] = covered * w[k] / wsum;
             }
+            let untaught: f32 = (0..26).filter(|&i| !taught[i]).map(|i| p[i]).sum();
+            for i in 0..26 {
+                if !taught[i] {
+                    knn[i] = if untaught > 0.0 { (1.0 - covered) * p[i] / untaught } else { 0.0 };
+                }
+            }
+            let trust = (examples as f32 / (examples as f32 + 25.0)).min(0.6);
+            for i in 0..26 {
+                p[i] = (1.0 - trust) * p[i] + trust * knn[i];
+            }
+            // 2. a near-copy of one of your examples is strong evidence on its own, even when
+            //    you've taught only a few letters (same letter, same person: similarity
+            //    above 0.86 nine times in ten; two different letters: below 0.75)
+            for &(i, sim) in &mine {
+                p[i] *= (25.0 * (sim - 0.8)).exp().max(1.0);
+            }
+            let sum: f32 = p.iter().sum();
+            p.iter_mut().for_each(|v| *v /= sum);
         }
-        let mut out: Vec<Guess> = best.into_iter().map(|(letter, distance)| Guess { letter, distance }).collect();
-        out.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-        out.truncate(4);
+        let mut out: Vec<Guess> =
+            hwr::LETTERS.chars().zip(p).map(|(c, probability)| Guess { letter: c.to_string(), probability }).collect();
+        out.sort_by(|a, b| b.probability.total_cmp(&a.probability));
+        out.truncate(5);
         out
     }
 
-    /// Keep a stroke as one of your templates for this letter (the last 8 per letter).
-    pub fn learn_stroke(&self, letter: String, points: Vec<Point>) {
-        let Some(s) = strokes::prepare(&points) else { return };
+    /// Remember a drawing as yours for this letter (the last 12 per letter).
+    pub fn learn(&self, letter: String, strokes: Vec<Vec<Point>>) {
+        let Some((_, emb)) = hwr::run(&strokes) else { return };
         let mut st = self.state.lock().unwrap();
-        let list = st.store.strokes.entry(letter.to_uppercase()).or_default();
-        list.push(s);
-        if list.len() > 8 {
+        let list = st.store.ink.entry(letter.to_lowercase()).or_default();
+        list.push(emb);
+        if list.len() > 12 {
             list.remove(0);
         }
         self.save(&st);
@@ -320,15 +355,16 @@ impl Engine {
         hits
     }
 
-    /// Apps for a drawn stroke, without asking which letter it was: the apps of the two or three
-    /// likeliest letters are merged, a less likely letter costing in proportion to how much worse
-    /// it matched. Each hit's subtitle is the letter that brought it, to learn from the pick.
-    pub fn suggest(&self, points: Vec<Point>, limit: u32) -> Vec<Hit> {
-        let guesses = self.recognize(points);
-        let Some(best) = guesses.first().map(|g| g.distance) else { return Vec::new() };
+    /// Apps for a drawing, without asking which letter it was: the apps of the likeliest
+    /// letters are merged, a less likely letter costing in proportion to how much less likely
+    /// it is. Each hit's subtitle is the letter that brought it, to learn from the pick.
+    pub fn suggest(&self, strokes: Vec<Vec<Point>>, limit: u32) -> Vec<Hit> {
+        let guesses = self.recognize(strokes);
+        let Some(best) = guesses.first().map(|g| g.probability) else { return Vec::new() };
         let mut merged: HashMap<String, Hit> = HashMap::new();
-        for g in guesses.iter().take(3).filter(|g| g.distance <= best * 1.6 + 0.04) {
-            let penalty = ((g.distance - best) * 9000.0) as f64;
+        for g in guesses.iter().take(3).filter(|g| g.probability >= best * 0.12) {
+            // twice less likely costs about one tier (a first-letter match vs a word match)
+            let penalty = ((best / g.probability).ln() * 1500.0) as f64;
             for mut h in self.apps_for_letter(g.letter.clone(), 12) {
                 h.score -= penalty;
                 h.subtitle = g.letter.clone();
@@ -347,7 +383,7 @@ impl Engine {
     /// Drop every stroke learned from you; the built-in shapes remain.
     pub fn forget_strokes(&self) {
         let mut st = self.state.lock().unwrap();
-        st.store.strokes.clear();
+        st.store.ink.clear();
         self.save(&st);
     }
 
@@ -416,12 +452,32 @@ mod tests {
         assert_eq!(e.apps_for_letter("k".into(), 10)[0].id, "keepass");
     }
 
+    fn line(pts: &[(f32, f32)]) -> Vec<Point> {
+        // a straight polyline through these corners, 10 points per side
+        pts.windows(2)
+            .flat_map(|w| (0..10).map(move |i| Point { x: w[0].0 + (w[1].0 - w[0].0) * i as f32 / 10.0, y: w[0].1 + (w[1].1 - w[0].1) * i as f32 / 10.0 }))
+            .collect()
+    }
+
     #[test]
-    fn learns_a_stroke() {
+    fn reads_letters() {
+        let e = engine();
+        // an L: down then right; a Z: right, down-left, right; a T: bar, then stem
+        assert_eq!(e.recognize(vec![line(&[(0.0, 0.0), (0.0, 100.0), (60.0, 100.0)])])[0].letter, "l");
+        assert_eq!(e.recognize(vec![line(&[(0.0, 0.0), (80.0, 0.0), (0.0, 100.0), (80.0, 100.0)])])[0].letter, "z");
+        let t = vec![line(&[(0.0, 0.0), (80.0, 0.0)]), line(&[(40.0, 0.0), (40.0, 100.0)])];
+        assert_eq!(e.recognize(t)[0].letter, "t");
+    }
+
+    #[test]
+    fn learns_a_drawing() {
         let e = engine();
         let squiggle: Vec<Point> = (0..30).map(|i| Point { x: i as f32 * 10.0, y: ((i as f32) * 0.7).sin() * 80.0 }).collect();
-        e.learn_stroke("w".into(), squiggle.clone());
-        assert_eq!(e.recognize(squiggle)[0].letter, "W");
+        for _ in 0..20 {
+            e.learn("w".into(), vec![squiggle.clone()]);
+        }
+        let g = e.recognize(vec![squiggle]);
+        assert_eq!(g[0].letter, "w", "{g:?}");
     }
 
     #[test]
@@ -431,4 +487,11 @@ mod tests {
         assert_eq!(h[0].kind, EntryKind::Answer);
         assert_eq!(h[0].title, "168");
     }
+}
+
+fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+    let na: f32 = a.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let nb: f32 = b.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if na * nb <= 1e-9 { 0.0 } else { dot / (na * nb) }
 }

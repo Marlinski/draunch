@@ -253,6 +253,9 @@ fun SettingsScreen(l: Launcher) {
                 l.apps.byPackage("org.marlinski.draunch")?.let(l::appInfo) ?: l.toast(tr("Open Draunch's app info", "Ouvre les infos de Draunch"))
             }
             Section(tr("Handwriting", "Écriture"))
+            SettingRow(tr("Teach my handwriting", "Apprendre mon écriture"), tr("Each letter, capital and small: about two minutes", "Chaque lettre, majuscule et minuscule : environ deux minutes")) {
+                l.teaching = true
+            }
             SettingRow(
                 if (confirmForget) tr("Tap again to forget", "Touche encore pour oublier") else tr("Forget my handwriting", "Oublier mon écriture"),
                 tr("Draunch goes back to its built-in letter shapes", "Draunch revient à ses formes de lettres de base"),

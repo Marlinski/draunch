@@ -20,3 +20,9 @@ local.properties
 *.jks
 *.keystore
 *.pass
+
+# handwriting training: environment, downloaded data, checkpoints
+training/.venv/
+training/data/
+training/*.pt
+training/*.log

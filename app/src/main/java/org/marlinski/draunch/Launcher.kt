@@ -3,6 +3,7 @@ package org.marlinski.draunch
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import androidx.compose.ui.geometry.Offset
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -149,6 +150,7 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
     /** the app whose long-press menu is open */
     var menuApp by mutableStateOf<AppEntry?>(null)
     var settingsOpen by mutableStateOf(false)
+    var teaching by mutableStateOf(false)
 
     fun setSlot(ref: SlotRef, app: AppEntry?) {
         val ids = (if (ref.wheel) wheel else dock).map { it?.id ?: "" }.toMutableList()
@@ -165,6 +167,20 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
     fun uninstall(app: AppEntry) = startSafely(Intent(Intent.ACTION_DELETE, Uri.parse("package:" + app.pkg)))
 
     fun forgetHandwriting() = engine.forgetStrokes()
+
+    /** A drawing made on the "teach" page: learn it, and keep it to measure the recognizer. */
+    fun teach(letter: Char, strokes: List<List<Offset>>) {
+        engine.learn(letter.toString(), strokes.toPoints())
+        scope.launch(Dispatchers.IO) {
+            val f = File(activity.filesDir, "handwriting.json")
+            val all = try { org.json.JSONArray(f.readText()) } catch (_: Exception) { org.json.JSONArray() }
+            all.put(org.json.JSONObject().put("letter", letter.toString()).put("strokes", org.json.JSONArray(strokes.map { st -> org.json.JSONArray(st.map { org.json.JSONArray(listOf(it.x.toDouble(), it.y.toDouble())) }) })))
+            f.writeText(all.toString())
+        }
+    }
+
+    /** The letters the network reads in a drawing, likeliest first, as "a 92%". */
+    fun read(strokes: List<List<Offset>>) = engine.recognize(strokes.toPoints()).take(3)
 
     val version: String = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: ""
 
@@ -280,15 +296,15 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
 
     /** The apps a stroke just drawn suggests, best first. */
     fun recognize(ink: InkState) {
-        ink.stroke = ink.points.toList()
-        val hits = engine.suggest(ink.stroke.map { Point(it.x, it.y) }, 8u)
+        ink.strokes = ink.split()
+        val hits = engine.suggest(ink.strokes.toPoints(), 8u)
         ink.suggestions = hits.mapNotNull { h -> apps.byId(h.id)?.let { it to h.subtitle } }.distinctBy { it.first.label }
         ink.showing = true
     }
 
     /** Launching from a stroke teaches it: the stroke becomes yours for that app's letter. */
     fun pickFromLetter(ink: InkState, app: AppEntry, letter: String, view: View, from: Rect) {
-        engine.learnStroke(letter, ink.stroke.map { Point(it.x, it.y) })
+        engine.learn(letter, ink.strokes.toPoints())
         engine.recordLaunch(app.id, letter)
         apps.launch(app, view, from)
         view.postDelayed({ ink.dismiss() }, 300)
@@ -329,3 +345,5 @@ enum class BackgroundMode { Mountains, Wallpaper, Photo }
 
 /** A dock or wheel slot. */
 data class SlotRef(val wheel: Boolean, val index: Int)
+
+private fun List<List<androidx.compose.ui.geometry.Offset>>.toPoints() = map { st -> st.map { Point(it.x, it.y) } }

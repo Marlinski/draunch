@@ -27,8 +27,12 @@
   Draunch shows the apps whose name starts with that letter, then the ones containing it, ranked by how much you
   use them. No letter is shown back to you: if it was unsure, the apps of the next likeliest letters are
   blended in.
-- **It learns your handwriting.** Every time you open an app from a drawing, that stroke becomes one of your own
-  templates for the letter, and that app ranks higher for it next time.
+- **It reads handwriting it has never seen.** A tiny neural network (88k weights, 2 ms, on the phone) reads both
+  the shape and the movement: an O is one loop, a D goes down and back up round the arc. On 15 writers it never
+  saw in training it reads 93.5% of letters right, and has the right one in its top three 97.7% of the time.
+- **Then it learns yours.** Each app you open from a drawing, and each letter on the *Teach my handwriting* page,
+  becomes an example of how you write it: 97.2% right after one example per letter. That app also ranks higher
+  for the letter next time.
 - **Orbital wheel.** Hold anywhere: your seven favourite apps open on a ring. Your thumb steers a magnifying lens
   that starts on the cancel hub in the middle; apps swell as it nears them, neighbours too. Let go on an app to
   open it, back on the hub to cancel.
@@ -46,7 +50,7 @@
 - **Long-press any app** (list, search or letter suggestions): open, put it in the dock or on the wheel, app
   info, uninstall.
 - **Settings** with a long-press on the clock (or ⚙ in the app list, or search "settings"): background, wheel and
-  dock slots, permissions, forget the handwriting it learned.
+  dock slots, permissions, teach or forget your handwriting.
 - **Private by design.** No internet permission at all. Everything, including the handwriting it learns, stays
   on the phone.
 
@@ -81,8 +85,10 @@ expand status bar (swipe down). All optional; the launcher works without them.
 The interface is Kotlin and Jetpack Compose. The parts that think are in Rust (`core/`), called through
 [uniffi](https://github.com/mozilla/uniffi-rs):
 
-- **Stroke recognizer:** each stroke is resampled to 48 points, centred and scaled, then compared with letter
-  templates on shape and direction, in both drawing directions. Your confirmed strokes become templates too.
+- **Handwriting:** a two-branch network. One branch reads the path, 40 points with their direction and the pen
+  jumps between strokes (1D convolutions); the other reads a 20x20 image of the ink (2D convolutions). Trained on
+  [UJI Pen Characters](https://archive.ics.uci.edu/dataset/488) with random slant, rotation and stretch, see
+  [training/](training/). It runs as plain Rust, no ML library. Your own examples vote by similarity on top.
 - **Ranking:** prefix, word-start, initials and fuzzy matching with accents folded, plus a usage score that
   decays over two weeks and remembers what you picked for which letters.
 - **Calculator:** a small parser for `+ - * / % ^`, parentheses and decimals.

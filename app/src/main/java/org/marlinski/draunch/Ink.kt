@@ -75,7 +75,14 @@ class InkState {
     /** each app with the letter that brought it */
     var suggestions by mutableStateOf<List<Pair<AppEntry, String>>>(emptyList())
     /** the strokes that produced the current suggestions, kept to learn from the pick */
-    var stroke: List<Offset> = emptyList()
+    var strokes: List<List<Offset>> = emptyList()
+
+    /** the points split into strokes */
+    fun split(): List<List<Offset>> {
+        val pts = points.toList()
+        val starts = (listOf(0) + breaks + pts.size).distinct().sorted()
+        return starts.zipWithNext { a, b -> pts.subList(a, b) }.filter { it.isNotEmpty() }
+    }
     private var pending: Runnable? = null
     private var host: View? = null
 

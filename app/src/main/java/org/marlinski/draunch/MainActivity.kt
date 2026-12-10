@@ -144,6 +144,7 @@ private fun Screen(l: Launcher) {
         Drawer(l)
         AppMenu(l)
         SettingsScreen(l)
+        TeachScreen(l)
         AppPicker(l)
     }
 }
