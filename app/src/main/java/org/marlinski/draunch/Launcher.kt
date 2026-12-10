@@ -50,7 +50,7 @@ val DEFAULT_DOCK = listOf(
     listOf("app.grapheneos.camera", "com.android.camera2"),
 )
 
-enum class Kind { App, Action, Contact, Answer, Web }
+enum class Kind { App, Action, Contact, Answer, Web, File }
 
 class Result(val id: String, val title: String, val subtitle: String, val kind: Kind)
 
@@ -254,13 +254,46 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
             .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(activity, NotificationService::class.java).flattenToString())
     )
 
+    val files = Files(activity)
+    /** files the search can find, by entry id */
+    private var found: Map<String, FoundFile> = emptyMap()
+    var filesAllowed by mutableStateOf(false)
+        private set
+    var fileCount by mutableIntStateOf(0)
+        private set
+    private var filesGeneration = -1L
+
+    /** On return to the home: index the files again if access changed or a file changed. */
+    fun checkFiles() {
+        scope.launch {
+            val (allowed, gen) = withContext(Dispatchers.IO) { files.allowed to files.generation() }
+            if (allowed != filesAllowed || (allowed && gen != filesGeneration)) {
+                filesAllowed = allowed
+                filesGeneration = gen
+                reindex()
+            }
+        }
+    }
+
+    fun filesAccess() = startSafely(
+        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + activity.packageName))
+    )
+
+    fun shareFile(id: String) {
+        found[id]?.let { startSafely(files.share(it)) }
+    }
+
     fun reindex() {
         scope.launch {
             val list = withContext(Dispatchers.IO) {
                 if (contacts.isEmpty()) contacts = loadContacts()
+                val fs = files.load()
+                found = fs.associateBy { it.key }
+                withContext(Dispatchers.Main) { fileCount = fs.size }
                 apps.list.map { Entry(it.id, it.label, "", EntryKind.APP, listOf(it.pkg.substringAfterLast('.'))) } +
                     actions.map { Entry(it.id, it.title, it.subtitle, EntryKind.ACTION, it.keywords) } +
-                    contacts.map { (id, name) -> Entry(id, name, tr("Contact", "Contact"), EntryKind.CONTACT, emptyList()) }
+                    contacts.map { (id, name) -> Entry(id, name, tr("Contact", "Contact"), EntryKind.CONTACT, emptyList()) } +
+                    fs.map { Entry(it.key, it.name, files.describe(it), EntryKind.FILE, listOf(it.extension, it.folder.trimEnd('/').substringAfterLast('/'))) }
             }
             engine.setEntries(list)
             indexVersion++
@@ -287,6 +320,7 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
                 EntryKind.ACTION -> Kind.Action
                 EntryKind.CONTACT -> Kind.Contact
                 EntryKind.ANSWER -> Kind.Answer
+                EntryKind.FILE -> Kind.File
             })
         }
         if (query.isBlank()) return hits
@@ -299,6 +333,7 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
         Kind.Answer -> "="
         Kind.Web -> "↗"
         Kind.App -> ""
+        Kind.File -> found[r.id]?.extension?.take(3)?.uppercase()?.ifEmpty { null } ?: "▤"
     }
 
     fun run(r: Result, query: String, view: View, from: Rect? = null) {
@@ -316,6 +351,7 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
                 return
             }
             Kind.Web -> startSafely(Intent(Intent.ACTION_VIEW, Uri.parse("https://duckduckgo.com/?q=" + Uri.encode(r.title))))
+            Kind.File -> found[r.id]?.let { startSafely(files.open(it)) }
         }
         view.postDelayed({ drawer.close() }, 350)
     }

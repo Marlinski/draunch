@@ -432,7 +432,13 @@ private fun ResultRow(l: Launcher, r: Result, top: Boolean, onClick: () -> Unit)
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(if (top) accent.copy(alpha = .2f) else Color.Transparent)
-            .combinedClickable(onLongClick = { if (r.kind == Kind.App) l.apps.byId(r.id)?.let { l.menuApp = it } }, onClick = onClick)
+            .combinedClickable(onLongClick = {
+                when (r.kind) {
+                    Kind.App -> l.apps.byId(r.id)?.let { l.menuApp = it }
+                    Kind.File -> l.shareFile(r.id)
+                    else -> {}
+                }
+            }, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -449,7 +455,7 @@ private fun ResultRow(l: Launcher, r: Result, top: Boolean, onClick: () -> Unit)
                 else -> Color(0xFF1B1E26)
             }
             Box(box.background(bg), contentAlignment = Alignment.Center) {
-                Text(l.glyph(r), style = text(16.sp, FontWeight.SemiBold, if (r.kind == Kind.Answer) Color(0xFF101114) else Ink.Main).copy(shadow = null))
+                Text(l.glyph(r), style = text(if (r.kind == Kind.File) 10.sp else 16.sp, FontWeight.SemiBold, if (r.kind == Kind.Answer) Color(0xFF101114) else Ink.Main).copy(shadow = null))
             }
         }
         Spacer(Modifier.width(14.dp))

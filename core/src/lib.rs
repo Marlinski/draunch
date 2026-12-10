@@ -22,6 +22,8 @@ pub enum EntryKind {
     Action,
     Contact,
     Answer,
+    /// a file on the phone: only for queries of 2 letters or more, ranked below the rest
+    File,
 }
 
 #[derive(uniffi::Record, Clone, Debug)]
@@ -218,6 +220,9 @@ impl Engine {
             hits.push(Hit { id: "answer".into(), title: v, subtitle: query.trim().into(), kind: EntryKind::Answer, score: 5000.0 });
         }
         for p in &st.entries {
+            if p.entry.kind == EntryKind::File && q.chars().count() < 2 {
+                continue;
+            }
             let score = if q.is_empty() {
                 let b = st.boost(&p.entry.id, "", t);
                 if b > 0.0 {
@@ -229,6 +234,8 @@ impl Engine {
                 }
             } else {
                 match match_score(&q, p) {
+                    // a file matching as well as an app comes after it, unless you've opened it before
+                    Some(s) if p.entry.kind == EntryKind::File => s * 0.6 + st.boost(&p.entry.id, &q, t),
                     Some(s) => s + st.boost(&p.entry.id, &q, t),
                     None => continue,
                 }
@@ -478,6 +485,17 @@ mod tests {
         }
         let g = e.recognize(vec![squiggle]);
         assert_eq!(g[0].letter, "w", "{g:?}");
+    }
+
+    #[test]
+    fn files_after_apps() {
+        let e = engine();
+        let mut all: Vec<Entry> = vec![app("signal", "Signal")];
+        all.push(Entry { id: "file:1".into(), title: "signal-backup.zip".into(), subtitle: "Download".into(), kind: EntryKind::File, keywords: vec!["zip".into()] });
+        e.set_entries(all);
+        let h = e.search("sig".into(), 5);
+        assert_eq!((h[0].id.as_str(), h[1].id.as_str()), ("signal", "file:1"));
+        assert!(e.search("s".into(), 5).iter().all(|h| h.kind != EntryKind::File));
     }
 
     #[test]

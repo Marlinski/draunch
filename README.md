@@ -40,7 +40,9 @@
   to the letter and everything else dims.
 - **App list that follows your finger.** Swipe up from the bottom: the list rises with your finger and springs
   open or shut with your release speed. Pull it down from the top to close it.
-- **Search and actions.** Apps, contacts and actions in one list, best match next to your thumb, Enter opens it.
+- **Search and actions.** Apps, contacts, actions and files in one list, best match next to your thumb, Enter
+  opens it. Files come from Android's own index (from two letters on, after the apps; long-press to share),
+  once you allow all files access in the settings; the camera roll is left out.
   `= 24*7` answers inline (copied on Enter); anything else can go to the web.
 - **A calm home.** A large thin clock, the date, your next event, an unread count, a media player for whatever
   is playing, and a four-slot dock (WhatsApp, Contacts, browser, Camera by default; long-press a slot to change it).
@@ -78,7 +80,7 @@ Every push to `main` publishes a new build. [Obtainium](https://github.com/Imran
 repository keeps it updated. Requires Android 14 or newer on a 64-bit ARM phone.
 
 **Permissions:** contacts (search), calendar (your next event), notification access (player and unread count),
-expand status bar (swipe down). All optional; the launcher works without them.
+all files access (files in the search), expand status bar (swipe down). All optional; the launcher works without them.
 
 ## How it's built
 

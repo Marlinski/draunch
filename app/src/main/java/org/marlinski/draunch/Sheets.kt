@@ -249,6 +249,10 @@ fun SettingsScreen(l: Launcher) {
             SlotRow(l, l.dock) { i -> l.picking = SlotRef(false, i) }
             Section(tr("Permissions", "Autorisations"))
             SettingRow(tr("Notification access", "Accès aux notifications"), if (listening) tr("On: player and unread count", "Activé : lecteur et non-lus") else tr("Off: tap to allow", "Désactivé : touche pour autoriser")) { l.notificationAccess() }
+            SettingRow(
+                tr("Files in the search", "Fichiers dans la recherche"),
+                if (l.filesAllowed) tr("On: ${l.fileCount} files, from 2 letters", "Activé : ${l.fileCount} fichiers, dès 2 lettres") else tr("Off: tap to allow all files access", "Désactivé : touche pour autoriser l'accès aux fichiers"),
+            ) { l.filesAccess() }
             SettingRow(tr("Default home app", "Appli d'accueil par défaut"), tr("Make Draunch your home", "Faire de Draunch ton accueil")) { l.homeSettings() }
             SettingRow(tr("Contacts and calendar", "Contacts et agenda"), tr("For search and your next event", "Pour la recherche et ton prochain rendez-vous")) {
                 l.apps.byPackage("org.marlinski.draunch")?.let(l::appInfo) ?: l.toast(tr("Open Draunch's app info", "Ouvre les infos de Draunch"))

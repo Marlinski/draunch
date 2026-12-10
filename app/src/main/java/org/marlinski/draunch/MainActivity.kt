@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         launcher.status.start()
         launcher.checkNotifications()
+        launcher.checkFiles()
     }
 
     override fun onPause() {
