@@ -150,14 +150,13 @@ private fun Clock() {
 @Composable
 private fun Chips(l: Launcher) {
     val unread by NotificationService.unread.collectAsState()
-    val listening by NotificationService.connected.collectAsState()
     val event = l.status.nextEvent
     if (event != null) {
         Text(event, style = text(17.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(14.dp))
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!listening) Chip(tr("Allow notifications", "Autoriser les notifications"), Ink.Mute) { l.notificationAccess() }
+        if (!l.notificationsAllowed) Chip(tr("Allow notifications", "Autoriser les notifications"), Ink.Mute) { l.notificationAccess() }
         else if (unread > 0) Chip(if (unread == 1) "1 notification" else "$unread notifications", LocalAccent.current) { l.expandShade() }
     }
 }

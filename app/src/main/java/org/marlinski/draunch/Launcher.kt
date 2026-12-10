@@ -223,6 +223,32 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
         },
     )
 
+    /** Whether notification access is granted (the service itself may connect a bit later). */
+    var notificationsAllowed by mutableStateOf(false)
+        private set
+
+    /** Check notification access; if granted but the service isn't connected (after an update), ask for it again. */
+    fun checkNotifications() {
+        val me = ComponentName(activity, NotificationService::class.java)
+        notificationsAllowed = activity.getSystemService(android.app.NotificationManager::class.java).isNotificationListenerAccessGranted(me)
+        if (notificationsAllowed && !NotificationService.connected.value) {
+            android.service.notification.NotificationListenerService.requestRebind(me)
+        }
+    }
+
+    /** Save the drawings from the teach page where the user chooses (to measure and retrain the recognizer). */
+    fun exportHandwriting(uri: Uri) {
+        scope.launch(Dispatchers.IO) {
+            val f = File(activity.filesDir, "handwriting.json")
+            val ok = f.exists() && runCatching {
+                activity.contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
+            }.isSuccess
+            withContext(Dispatchers.Main) {
+                toast(if (ok) tr("Drawings saved", "Dessins enregistrés") else tr("No drawings yet", "Pas encore de dessins"))
+            }
+        }
+    }
+
     fun notificationAccess() = startSafely(
         Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
             .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(activity, NotificationService::class.java).flattenToString())

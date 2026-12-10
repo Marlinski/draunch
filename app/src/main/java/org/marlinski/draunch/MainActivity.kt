@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         launcher.status.start()
+        launcher.checkNotifications()
     }
 
     override fun onPause() {

@@ -2,7 +2,7 @@
 
 The features here are mirrored exactly by core/src/hwr.rs; change both together.
 
-    .venv/bin/python hwr.py train      # train on UJI Pen Characters v2, write ../core/src/hwr.bin
+    .venv/bin/python hwr.py train [EPOCHS] [FINGER.json ...]   # train, write ../core/src/hwr.bin
     .venv/bin/python hwr.py eval FILE  # top-1/top-3 on a JSON file of samples
 """
 import json, math, random, re, struct, sys, time
@@ -208,13 +208,17 @@ def evaluate(net, samples):
     return top1, top3, top, y
 
 
-def train(epochs=80, seed=1):
+def train(epochs=80, seed=1, extra=(), repeat=20):
+    """extra: JSON files of drawings made with a finger on the phone, each repeated `repeat`
+    times (with fresh random distortions each time) since UJI was written with a pen."""
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     data = load_uji()
     tr = [s for s in data if not s[2]]
     te = [s for s in data if s[2]]
-    print(f"{len(tr)} training samples, {len(te)} test (writers never seen)")
+    finger = [(y, w, False, st) for path in extra for y, w, _, st in load_json(path)]
+    tr += finger * repeat
+    print(f"{len(tr)} training samples ({len(finger)} finger drawings x{repeat}), {len(te)} test (writers never seen)")
     net = Net()
     print(sum(p.numel() for p in net.parameters()), "parameters")
     opt = torch.optim.AdamW(net.parameters(), 3e-3, weight_decay=1e-3)
@@ -261,7 +265,8 @@ def confusion(net, samples):
 
 if __name__ == "__main__":
     if sys.argv[1] == "train":
-        train(int(sys.argv[2]) if len(sys.argv) > 2 else 80)
+        # hwr.py train [EPOCHS] [finger.json ...]
+        train(int(sys.argv[2]) if len(sys.argv) > 2 else 80, extra=sys.argv[3:])
     elif sys.argv[1] == "eval":
         net = Net()
         net.load_state_dict(torch.load(HERE / "hwr.pt"))

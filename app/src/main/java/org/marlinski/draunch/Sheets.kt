@@ -220,7 +220,8 @@ fun SettingsScreen(l: Launcher) {
         exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 16 },
     ) {
         BackHandler { l.settingsOpen = false }
-        val listening by NotificationService.connected.collectAsState()
+        val listening = l.notificationsAllowed
+        val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let(l::exportHandwriting) }
         var confirmForget by remember { mutableStateOf(false) }
         val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(l::usePhoto) }
         Column(
@@ -255,6 +256,9 @@ fun SettingsScreen(l: Launcher) {
             Section(tr("Handwriting", "Écriture"))
             SettingRow(tr("Teach my handwriting", "Apprendre mon écriture"), tr("Each letter, capital and small: about two minutes", "Chaque lettre, majuscule et minuscule : environ deux minutes")) {
                 l.teaching = true
+            }
+            SettingRow(tr("Export my drawings", "Exporter mes dessins"), tr("The letters from the teach page, as a file", "Les lettres de la page d'apprentissage, dans un fichier")) {
+                export.launch("draunch-handwriting.json")
             }
             SettingRow(
                 if (confirmForget) tr("Tap again to forget", "Touche encore pour oublier") else tr("Forget my handwriting", "Oublier mon écriture"),
