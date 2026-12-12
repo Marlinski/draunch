@@ -1,5 +1,17 @@
 package org.marlinski.draunch
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
@@ -72,7 +84,7 @@ fun Home(l: Launcher, modifier: Modifier = Modifier, onClock: (androidx.compose.
         Spacer(Modifier.height(22.dp))
         val media = l.status.media
         AnimatedVisibility(media != null, enter = fadeIn() + slideInVertically { -it / 4 }, exit = fadeOut()) {
-            media?.let { NowPlaying(it) }
+            media?.let { NowPlaying(it) { l.status.dismissMedia() } }
         }
         Spacer(Modifier.weight(1f))
         Dock(l, onBounds)
@@ -182,13 +194,44 @@ private fun Chip(label: String, dot: Color, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NowPlaying(m: Media) {
+private fun NowPlaying(m: Media, onDismiss: () -> Unit) {
     val accent = LocalAccent.current
     val ctx = LocalContext.current
     val shape = RoundedCornerShape(26.dp)
+    val scope = rememberCoroutineScope()
+    val dx = remember { Animatable(0f) }
+    var width by remember { mutableFloatStateOf(1f) }
     Column(
         Modifier
             .fillMaxWidth()
+            .onSizeChanged { width = it.width.toFloat() }
+            .graphicsLayer {
+                translationX = dx.value
+                alpha = 1f - (abs(dx.value) / width).coerceIn(0f, 1f)
+            }
+            // swipe it aside, like a notification
+            .pointerInput(Unit) {
+                val velocity = VelocityTracker()
+                detectHorizontalDragGestures(
+                    onDragStart = { velocity.resetTracking() },
+                    onHorizontalDrag = { change, amount ->
+                        change.consume()
+                        velocity.addPosition(change.uptimeMillis, change.position)
+                        scope.launch { dx.snapTo(dx.value + amount) }
+                    },
+                    onDragEnd = {
+                        val v = velocity.calculateVelocity().x
+                        scope.launch {
+                            if (abs(dx.value) > width * .35f || abs(v) > 1800f) {
+                                val dir = if (dx.value + v * .1f >= 0) 1f else -1f
+                                dx.animateTo(dir * width, tween(180))
+                                onDismiss()
+                            } else dx.animateTo(0f, spring(stiffness = 500f))
+                        }
+                    },
+                    onDragCancel = { scope.launch { dx.animateTo(0f, spring(stiffness = 500f)) } },
+                )
+            }
             .clip(shape)
             .background(Ink.Glass)
             .border(1.dp, Ink.GlassEdge, shape)

@@ -40,6 +40,7 @@ private const val GONE = 0
 private suspend fun AwaitPointerEventScope.classify(id: PointerId, start: Offset, slop: Float): Int {
     while (true) {
         val c = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: return GONE
+        if (c.isConsumed) return GONE // a child took it (swiping the player away)
         if (!c.pressed) return TAP
         if ((c.position - start).getDistance() > slop) return DRAG
     }
