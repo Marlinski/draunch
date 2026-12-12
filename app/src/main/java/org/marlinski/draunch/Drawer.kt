@@ -281,7 +281,6 @@ private fun AppList(l: Launcher, rows: List<Row_>, list: LazyListState, scrub: S
         items(rows.size, key = { rows[it].app.id }) { i ->
             val r = rows[i]
             val lit by animateFloatAsState(if (scrub == null || scrub == r.letter) 1f else .28f, spring(stiffness = 600f), label = "dim")
-            val ic = l.apps.icon(r.app)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -291,9 +290,7 @@ private fun AppList(l: Launcher, rows: List<Row_>, list: LazyListState, scrub: S
                     .padding(start = 26.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val box = Modifier.size(40.dp).clip(CircleShape)
-                if (ic.themed) Box(box.background(Color(0xFF1B1E26)), contentAlignment = Alignment.Center) { Image(ic.bitmap, null, Modifier.size(22.dp)) }
-                else Image(ic.bitmap, null, box)
+                AppIcon(l, r.app, 40.dp)
                 Spacer(Modifier.width(18.dp))
                 Text(r.app.label, style = text(21.sp, FontWeight.Light), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -475,12 +472,9 @@ private fun ResultRow(l: Launcher, r: Result, top: Boolean, onClick: () -> Unit)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val box = Modifier.size(40.dp).clip(CircleShape)
         val app = if (r.kind == Kind.App) l.apps.byId(r.id) else null
         if (app != null) {
-            val ic = l.apps.icon(app)
-            if (ic.themed) Box(box.background(Color(0xFF1B1E26)), contentAlignment = Alignment.Center) { Image(ic.bitmap, null, Modifier.size(22.dp)) }
-            else Image(ic.bitmap, null, box)
+            AppIcon(l, app, 40.dp)
         } else {
             // people are filled circles, files rounded squares, actions an outline
             val shape = if (r.kind == Kind.File) RoundedCornerShape(10.dp) else CircleShape

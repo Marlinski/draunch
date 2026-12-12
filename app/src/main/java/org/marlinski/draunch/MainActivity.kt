@@ -130,7 +130,10 @@ private fun Screen(l: Launcher) {
             onDrawEnd = { ink.end(view) { l.recognize(ink) } },
             drawEverywhere = { ink.showing || ink.waiting },
             railAllowed = { !ink.waiting },
-            onTap = { if (ink.showing) ink.dismiss() },
+            onTap = { p ->
+                if (ink.showing) ink.dismiss()
+                else if (clockBounds.value.contains(p)) l.openClock()
+            },
             onDoubleTap = {},
         )
     }

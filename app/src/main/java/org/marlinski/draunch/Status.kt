@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.os.SystemClock
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.provider.CalendarContract.Instances
@@ -114,19 +115,33 @@ class Status(private val ctx: Context, private val scope: CoroutineScope) {
         refreshMedia()
     }
 
+    private var hideLater: Job? = null
+
+    /**
+     * The player shows while something plays, and for a minute after a pause (so a pause from
+     * the card can be undone). Apps like Spotify keep a paused session alive for hours in the
+     * background; that alone does not bring the card back.
+     */
     private fun refreshMedia() {
         val c = controller
         val md = c?.metadata
         val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE)
-        media = if (c == null || title == null) null else {
+        val state = c?.playbackState
+        val playing = state?.state == PlaybackState.STATE_PLAYING
+        val idle = if (playing || state == null) 0L else SystemClock.elapsedRealtime() - state.lastPositionUpdateTime
+        hideLater?.cancel()
+        if (!playing && idle < PAUSED_GRACE) hideLater = scope.launch { delay(PAUSED_GRACE - idle + 100); refreshMedia() }
+        media = if (c == null || title == null || (!playing && idle >= PAUSED_GRACE)) null else {
             val art = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
             Media(
                 title = title,
                 artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "",
-                playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
+                playing = playing,
                 art = art?.asImageBitmap(),
                 controller = c,
             )
         }
     }
 }
+
+private const val PAUSED_GRACE = 60_000L

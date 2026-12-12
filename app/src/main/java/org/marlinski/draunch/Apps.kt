@@ -1,6 +1,12 @@
 package org.marlinski.draunch
 
+import android.app.Activity
 import android.app.ActivityOptions
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.UserManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.LauncherActivityInfo
@@ -24,12 +30,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-class AppEntry(val info: LauncherActivityInfo) {
+/** An app to launch. `private` apps live in the private space and need it unlocked to open. */
+class AppEntry(val info: LauncherActivityInfo, val private: Boolean = false) {
     val component: ComponentName = info.componentName
     val pkg: String = component.packageName
     val user: UserHandle = info.user
     val label: String = info.label.toString()
-    val id = "app:" + component.flattenToShortString()
+    val id = "app:" + component.flattenToShortString() + if (private) "#private" else ""
 }
 
 /** An icon, either the app's monochrome layer (drawn white, like themed icons) or its full colours. */
@@ -40,6 +47,16 @@ class Apps(private val ctx: Context, private val onChange: () -> Unit) {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val icons = ConcurrentHashMap<String, Icon>()
+    private val users = ctx.getSystemService(UserManager::class.java)
+
+    /** The private space, if there is one (Android 15+, needs ACCESS_HIDDEN_PROFILES and being the home app). */
+    var privateSpace: UserHandle? = null
+        private set
+    var privateLocked by mutableStateOf(true)
+        private set
+
+    /** What to do once the private space is unlocked (open the app that asked for it). */
+    private var afterUnlock: (() -> Unit)? = null
 
     var list by mutableStateOf<List<AppEntry>>(emptyList())
         private set
@@ -52,7 +69,46 @@ class Apps(private val ctx: Context, private val onChange: () -> Unit) {
             override fun onPackagesAvailable(p: Array<out String>, u: UserHandle, r: Boolean) = load()
             override fun onPackagesUnavailable(p: Array<out String>, u: UserHandle, r: Boolean) = load()
         }, main)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PROFILE_AVAILABLE)
+            addAction(Intent.ACTION_PROFILE_UNAVAILABLE)
+        }
+        ctx.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                load()
+                if (i.action == Intent.ACTION_PROFILE_AVAILABLE) {
+                    afterUnlock?.invoke()
+                    afterUnlock = null
+                }
+            }
+        }, filter, Context.RECEIVER_NOT_EXPORTED)
         load()
+    }
+
+    private fun findPrivateSpace(): UserHandle? {
+        if (Build.VERSION.SDK_INT < 35) return null
+        return launcherApps.profiles.firstOrNull {
+            it != Process.myUserHandle() && launcherApps.getLauncherUserInfo(it)?.userType == UserManager.USER_TYPE_PROFILE_PRIVATE
+        }
+    }
+
+    /** Unlock the private space (Android asks for the code or fingerprint), then run [then]. */
+    fun unlockPrivate(then: (() -> Unit)? = null) {
+        val user = privateSpace ?: return
+        if (!users.isQuietModeEnabled(user)) return then?.invoke() ?: Unit
+        afterUnlock = then
+        users.requestQuietModeEnabled(false, user)
+    }
+
+    fun lockPrivate() {
+        privateSpace?.let { users.requestQuietModeEnabled(true, it) }
+    }
+
+    /** The app store (GrapheneOS Apps, F-Droid, ...) inside the private space, to install apps there. */
+    fun installInPrivate(activity: Activity) = unlockPrivate {
+        val user = privateSpace ?: return@unlockPrivate
+        val sender = if (Build.VERSION.SDK_INT >= 35) launcherApps.getAppMarketActivityIntent(null, user) else null
+        if (sender != null) activity.startIntentSender(sender, null, 0, 0, 0)
     }
 
     private fun changed(pkg: String) {
@@ -61,15 +117,18 @@ class Apps(private val ctx: Context, private val onChange: () -> Unit) {
     }
 
     fun load() = io.execute {
-        val apps = launcherApps.getActivityList(null, Process.myUserHandle())
+        val space = findPrivateSpace()
+        val locked = space == null || users.isQuietModeEnabled(space)
+        val mine = launcherApps.getActivityList(null, Process.myUserHandle())
             .filter { it.componentName.packageName != ctx.packageName }
-            .map(::AppEntry)
-            .sortedBy { it.label.lowercase() }
+            .map { AppEntry(it) }
+        val hidden = space?.let { launcherApps.getActivityList(null, it) }.orEmpty().map { AppEntry(it, private = true) }
+        val apps = (mine + hidden).sortedBy { it.label.lowercase() }
         apps.forEach { icon(it) }
-        main.post { list = apps; onChange() }
+        main.post { privateSpace = space; privateLocked = locked; list = apps; onChange() }
     }
 
-    fun byPackage(pkg: String) = list.firstOrNull { it.pkg == pkg }
+    fun byPackage(pkg: String) = list.firstOrNull { it.pkg == pkg && !it.private } ?: list.firstOrNull { it.pkg == pkg }
     fun byId(id: String) = list.firstOrNull { it.id == id }
 
     fun icon(app: AppEntry): Icon = icons.getOrPut(app.id) {
@@ -99,6 +158,10 @@ class Apps(private val ctx: Context, private val onChange: () -> Unit) {
         val opts = if (from != null)
             ActivityOptions.makeScaleUpAnimation(view, from.left, from.top, from.width(), from.height()).toBundle()
         else null
+        if (app.private && privateSpace?.let(users::isQuietModeEnabled) == true) {
+            unlockPrivate { launcherApps.startMainActivity(app.component, app.user, from, null) }
+            return
+        }
         launcherApps.startMainActivity(app.component, app.user, from, opts)
     }
 }

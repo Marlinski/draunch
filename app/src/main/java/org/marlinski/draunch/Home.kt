@@ -1,5 +1,8 @@
 package org.marlinski.draunch
 
+import android.app.ActivityOptions
+import android.content.Context
+import android.content.Intent
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -181,6 +184,7 @@ private fun Chip(label: String, dot: Color, onClick: () -> Unit) {
 @Composable
 private fun NowPlaying(m: Media) {
     val accent = LocalAccent.current
+    val ctx = LocalContext.current
     val shape = RoundedCornerShape(26.dp)
     Column(
         Modifier
@@ -188,7 +192,7 @@ private fun NowPlaying(m: Media) {
             .clip(shape)
             .background(Ink.Glass)
             .border(1.dp, Ink.GlassEdge, shape)
-            .clickable(remember { MutableInteractionSource() }, null) { m.controller.sessionActivity?.send() }
+            .clickable(remember { MutableInteractionSource() }, null) { openPlayer(ctx, m) }
             .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -221,4 +225,26 @@ private fun MediaButton(g: G, main: Boolean, onClick: () -> Unit) {
             .clickable(remember { MutableInteractionSource() }, null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Glyph(g, if (main) Color(0xFF0D0E12) else Ink.Main, 22.dp) }
+}
+
+/**
+ * Open the app that is playing (Spotify, YouTube, ...): its own "now playing" screen if it gives
+ * one, else its main screen. Since Android 14 the sender of another app's PendingIntent must
+ * say it lends its right to start activities, or the system silently drops the start.
+ */
+private fun openPlayer(ctx: Context, m: Media) {
+    val opts = ActivityOptions.makeBasic()
+        .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+        .toBundle()
+    val session = m.controller.sessionActivity
+    if (session != null) {
+        try {
+            session.send(ctx, 0, null, null, null, null, opts)
+            return
+        } catch (_: Exception) {
+        }
+    }
+    ctx.packageManager.getLaunchIntentForPackage(m.controller.packageName)?.let {
+        try { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    }
 }

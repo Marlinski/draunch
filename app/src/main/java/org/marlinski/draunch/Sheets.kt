@@ -1,5 +1,12 @@
 package org.marlinski.draunch
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,19 +62,46 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** An app's icon in a circle, black and white. */
+/** An app's icon in a circle, black and white, with a small padlock for the private space's apps. */
 @Composable
 fun AppIcon(l: Launcher, app: AppEntry?, size: Dp, modifier: Modifier = Modifier) {
-    val box = modifier.size(size).clip(CircleShape)
+    val box = Modifier.size(size).clip(CircleShape)
     if (app == null) {
-        Box(box.border(1.dp, Ink.Mute.copy(alpha = .5f), CircleShape), contentAlignment = Alignment.Center) {
+        Box(modifier.then(box).border(1.dp, Ink.Mute.copy(alpha = .5f), CircleShape), contentAlignment = Alignment.Center) {
             Text("+", style = text((size.value * .4f).sp, FontWeight.Light, Ink.Mute).copy(shadow = null))
         }
         return
     }
     val ic = l.apps.icon(app)
-    if (ic.themed) Box(box.background(Color(0xFF1B1E26)), contentAlignment = Alignment.Center) { Image(ic.bitmap, app.label, Modifier.size(size * .55f)) }
-    else Image(ic.bitmap, app.label, box)
+    Box(modifier.size(size)) {
+        if (ic.themed) Box(box.background(Color(0xFF1B1E26)), contentAlignment = Alignment.Center) { Image(ic.bitmap, app.label, Modifier.size(size * .55f)) }
+        else Image(ic.bitmap, app.label, box)
+        if (app.private) Padlock(Modifier.align(Alignment.BottomEnd).offset(x = size * .08f, y = size * .08f).size(size * .42f))
+    }
+}
+
+/** A small padlock in a dark disc: this app is in the private space. */
+@Composable
+fun Padlock(modifier: Modifier = Modifier) {
+    Canvas(modifier.clip(CircleShape).background(Color(0xFF0B0C10)).border(1.dp, Ink.GlassEdge, CircleShape)) {
+        val u = size.minDimension
+        val bodyW = u * .44f
+        val bodyH = u * .32f
+        val left = (u - bodyW) / 2
+        val top = u * .46f
+        val stroke = u * .075f
+        // the shackle: a narrow arch above the body
+        val sw = bodyW * .62f
+        drawArc(
+            Ink.Main, 180f, 180f, false,
+            topLeft = Offset((u - sw) / 2, top - sw * .78f),
+            size = Size(sw, sw * 1.1f),
+            style = Stroke(stroke, cap = StrokeCap.Round),
+        )
+        drawLine(Ink.Main, Offset((u - sw) / 2, top - sw * .78f + sw * .55f), Offset((u - sw) / 2, top), stroke)
+        drawLine(Ink.Main, Offset((u + sw) / 2, top - sw * .78f + sw * .55f), Offset((u + sw) / 2, top), stroke)
+        drawRoundRect(Ink.Main, Offset(left, top), Size(bodyW, bodyH), CornerRadius(u * .06f))
+    }
 }
 
 /** Choose the app for a dock or wheel slot, or leave it empty. */
@@ -165,6 +199,7 @@ fun AppMenu(l: Launcher) {
                         MenuRow(tr("Put in the dock", "Mettre dans le dock")) { placing = false }
                         MenuRow(tr("Put on the wheel", "Mettre sur la roue")) { placing = true }
                         MenuRow(tr("App info", "Infos sur l'appli")) { l.menuApp = null; l.appInfo(a) }
+                        if (a.private && !l.apps.privateLocked) MenuRow(tr("Lock the private space", "Verrouiller l'espace privé")) { l.menuApp = null; l.apps.lockPrivate() }
                         MenuRow(tr("Uninstall", "Désinstaller"), Ink.Bad) { l.menuApp = null; l.uninstall(a) }
                     }
                     else -> {
@@ -247,6 +282,16 @@ fun SettingsScreen(l: Launcher) {
             SlotRow(l, l.wheel) { i -> l.picking = SlotRef(true, i) }
             Section(tr("Dock", "Dock"), tr("Also: long-press a dock icon.", "Aussi : appui long sur une icône du dock."))
             SlotRow(l, l.dock) { i -> l.picking = SlotRef(false, i) }
+            if (l.apps.privateSpace != null) {
+                Section(tr("Private space", "Espace privé"), tr("Its apps are in the list with a padlock. Opening one unlocks it.", "Ses applis sont dans la liste avec un cadenas. En ouvrir une le déverrouille."))
+                SettingRow(tr("Install apps in the private space", "Installer des applis dans l'espace privé"), tr("Opens the app store inside it", "Ouvre la boutique d'applis à l'intérieur")) {
+                    l.installInPrivate()
+                }
+                SettingRow(
+                    if (l.apps.privateLocked) tr("Unlock", "Déverrouiller") else tr("Lock", "Verrouiller"),
+                    if (l.apps.privateLocked) tr("Locked", "Verrouillé") else tr("Unlocked", "Déverrouillé"),
+                ) { if (l.apps.privateLocked) l.apps.unlockPrivate() else l.apps.lockPrivate() }
+            }
             Section(tr("Permissions", "Autorisations"))
             SettingRow(tr("Notification access", "Accès aux notifications"), if (listening) tr("On: player and unread count", "Activé : lecteur et non-lus") else tr("Off: tap to allow", "Désactivé : touche pour autoriser")) { l.notificationAccess() }
             SettingRow(

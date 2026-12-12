@@ -26,10 +26,10 @@ fi
 )
 if [ "${1:-}" = dev ]; then
     gradle --console=plain -q :app:assembleDebug
-    adb install -r app/build/outputs/apk/debug/app-debug.apk
+    adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk
     exit
 fi
 gradle --console=plain -q :app:assembleRelease
 apk=app/build/outputs/apk/release/app-release.apk
 echo "$apk"
-if [ "${1:-}" = install ]; then adb install -r "$apk"; fi
+if [ "${1:-}" = install ]; then adb install -r --user 0 "$apk"; fi

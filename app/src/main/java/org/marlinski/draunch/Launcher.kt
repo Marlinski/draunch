@@ -164,7 +164,8 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
     fun appInfo(app: AppEntry) = activity.getSystemService(android.content.pm.LauncherApps::class.java)
         .startAppDetailsActivity(app.component, app.user, null, null)
 
-    fun uninstall(app: AppEntry) = startSafely(Intent(Intent.ACTION_DELETE, Uri.parse("package:" + app.pkg)))
+    fun uninstall(app: AppEntry) = startSafely(Intent(Intent.ACTION_DELETE, Uri.parse("package:" + app.pkg)).putExtra(Intent.EXTRA_USER, app.user))
+    fun installInPrivate() = apps.installInPrivate(activity)
 
     fun forgetHandwriting() = engine.forgetStrokes()
 
@@ -186,6 +187,16 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
 
     fun openUrl(url: String) = startSafely(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
+    /**
+     * The default clock app, as a tap on the time opens it. Asking for its alarms screen needs
+     * the SET_ALARM permission, so find which app answers it and open that app's main screen.
+     */
+    fun openClock() {
+        val pkg = activity.packageManager.resolveActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS), 0)
+            ?.activityInfo?.packageName ?: "com.android.deskclock"
+        activity.packageManager.getLaunchIntentForPackage(pkg)?.let(::startSafely)
+            ?: toast(tr("No clock app", "Pas d'appli horloge"))
+    }
     fun homeSettings() = startSafely(Intent(Settings.ACTION_HOME_SETTINGS))
 
     private fun openPackage(pkg: String) {

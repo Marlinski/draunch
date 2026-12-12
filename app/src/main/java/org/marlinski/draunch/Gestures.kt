@@ -26,7 +26,7 @@ class GestureHandlers(
     val drawEverywhere: () -> Boolean,
     /** the right edge stays the alphabet, except while a letter may still get another stroke */
     val railAllowed: () -> Boolean,
-    val onTap: () -> Unit,
+    val onTap: (Offset) -> Unit,
     val onDoubleTap: () -> Unit,
 )
 
@@ -120,7 +120,7 @@ fun Modifier.launcherGestures(h: GestureHandlers): Modifier = pointerInput(h) {
                 }
             }
             TAP -> {
-                h.onTap()
+                h.onTap(start)
                 if (down.uptimeMillis - lastTap < 320 && (start - lastTapAt).getDistance() < 64.dp.toPx()) {
                     h.onDoubleTap()
                     lastTap = 0
