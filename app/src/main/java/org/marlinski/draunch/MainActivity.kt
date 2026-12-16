@@ -66,7 +66,7 @@ private fun Screen(l: Launcher) {
     val view = LocalView.current
     val density = LocalDensity.current
     val arc = remember { WheelState() }
-    val ink = remember { InkState() }
+    val ink = l.ink
     val dockBounds = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val clockBounds = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val size = remember { mutableStateOf(IntSize.Zero) }

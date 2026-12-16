@@ -84,7 +84,7 @@ fun Home(l: Launcher, modifier: Modifier = Modifier, onClock: (androidx.compose.
         Spacer(Modifier.height(22.dp))
         val media = l.status.media
         AnimatedVisibility(media != null, enter = fadeIn() + slideInVertically { -it / 4 }, exit = fadeOut()) {
-            media?.let { NowPlaying(it) { l.status.dismissMedia() } }
+            media?.let { NowPlaying(it, enabled = !l.ink.active) { l.status.dismissMedia() } }
         }
         Spacer(Modifier.weight(1f))
         Dock(l, onBounds)
@@ -117,7 +117,7 @@ private fun Dock(l: Launcher, onBounds: (androidx.compose.ui.geometry.Rect) -> U
                     .clip(shape)
                     .background(if (app != null) Ink.Glass else Color.Transparent)
                     .border(1.dp, if (app != null) Ink.GlassEdge else Ink.Mute.copy(alpha = .5f), shape)
-                    .clickable {
+                    .clickable(enabled = !l.ink.active) {
                         if (app != null) l.launchFavorite(app, view, bounds) else l.picking = SlotRef(false, i)
                     },
                 contentAlignment = Alignment.Center,
@@ -171,19 +171,19 @@ private fun Chips(l: Launcher) {
         Spacer(Modifier.height(14.dp))
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!l.notificationsAllowed) Chip(tr("Allow notifications", "Autoriser les notifications"), Ink.Mute) { l.notificationAccess() }
-        else if (unread > 0) Chip(if (unread == 1) "1 notification" else "$unread notifications", LocalAccent.current) { l.expandShade() }
+        if (!l.notificationsAllowed) Chip(tr("Allow notifications", "Autoriser les notifications"), Ink.Mute, !l.ink.active) { l.notificationAccess() }
+        else if (unread > 0) Chip(if (unread == 1) "1 notification" else "$unread notifications", LocalAccent.current, !l.ink.active) { l.expandShade() }
     }
 }
 
 @Composable
-private fun Chip(label: String, dot: Color, onClick: () -> Unit) {
+private fun Chip(label: String, dot: Color, enabled: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .clip(CircleShape)
             .background(Ink.Glass)
             .border(1.dp, Ink.GlassEdge, CircleShape)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -194,7 +194,7 @@ private fun Chip(label: String, dot: Color, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NowPlaying(m: Media, onDismiss: () -> Unit) {
+private fun NowPlaying(m: Media, enabled: Boolean, onDismiss: () -> Unit) {
     val accent = LocalAccent.current
     val ctx = LocalContext.current
     val shape = RoundedCornerShape(26.dp)
@@ -210,7 +210,7 @@ private fun NowPlaying(m: Media, onDismiss: () -> Unit) {
                 alpha = 1f - (abs(dx.value) / width).coerceIn(0f, 1f)
             }
             // swipe it aside, like a notification
-            .pointerInput(Unit) {
+            .then(if (!enabled) Modifier else Modifier.pointerInput(Unit) {
                 val velocity = VelocityTracker()
                 detectHorizontalDragGestures(
                     onDragStart = { velocity.resetTracking() },
@@ -231,11 +231,11 @@ private fun NowPlaying(m: Media, onDismiss: () -> Unit) {
                     },
                     onDragCancel = { scope.launch { dx.animateTo(0f, spring(stiffness = 500f)) } },
                 )
-            }
+            })
             .clip(shape)
             .background(Ink.Glass)
             .border(1.dp, Ink.GlassEdge, shape)
-            .clickable(remember { MutableInteractionSource() }, null) { openPlayer(ctx, m) }
+            .then(if (enabled) Modifier.clickable(remember { MutableInteractionSource() }, null) { openPlayer(ctx, m) } else Modifier)
             .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -251,21 +251,21 @@ private fun NowPlaying(m: Media, onDismiss: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             val t = m.controller.transportControls
-            MediaButton(G.Prev, false) { t.skipToPrevious() }
-            MediaButton(if (m.playing) G.Pause else G.Play, true) { if (m.playing) t.pause() else t.play() }
-            MediaButton(G.Next, false) { t.skipToNext() }
+            MediaButton(G.Prev, false, enabled) { t.skipToPrevious() }
+            MediaButton(if (m.playing) G.Pause else G.Play, true, enabled) { if (m.playing) t.pause() else t.play() }
+            MediaButton(G.Next, false, enabled) { t.skipToNext() }
         }
     }
 }
 
 @Composable
-private fun MediaButton(g: G, main: Boolean, onClick: () -> Unit) {
+private fun MediaButton(g: G, main: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .size(if (main) 52.dp else 46.dp)
             .clip(CircleShape)
             .background(if (main) Ink.Main else Color.Transparent)
-            .clickable(remember { MutableInteractionSource() }, null, onClick = onClick),
+            .then(if (enabled) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) { Glyph(g, if (main) Color(0xFF0D0E12) else Ink.Main, 22.dp) }
 }

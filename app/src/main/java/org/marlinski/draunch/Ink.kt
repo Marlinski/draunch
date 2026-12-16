@@ -119,6 +119,20 @@ class InkState {
     fun dismiss() {
         showing = false
     }
+
+    /** Forget the letter entirely: the suggestions, and one still being recognised. */
+    fun reset() {
+        pending?.let { host?.removeCallbacks(it) }
+        pending = null
+        drawing = false
+        waiting = false
+        showing = false
+        points.clear()
+        breaks.clear()
+    }
+
+    /** A letter is on screen (being finished or showing its apps): the home behind ignores taps. */
+    val active get() = drawing || waiting || showing
 }
 
 @Composable

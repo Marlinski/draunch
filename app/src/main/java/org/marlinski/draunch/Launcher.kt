@@ -149,6 +149,8 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
     var picking by mutableStateOf<SlotRef?>(null)
     /** the app whose long-press menu is open */
     var menuApp by mutableStateOf<AppEntry?>(null)
+    /** the letter being drawn on the home, and the apps it suggests */
+    val ink = InkState()
     var settingsOpen by mutableStateOf(false)
     var teaching by mutableStateOf(false)
 
@@ -390,6 +392,7 @@ class Launcher(private val activity: Activity, private val scope: CoroutineScope
     }
 
     fun home() {
+        ink.reset()
         drawer.close()
         menuApp = null
         picking = null
